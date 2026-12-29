@@ -1,7 +1,0 @@
-
-base = "dark"
-primaryColor = "#FF9F1C"
-backgroundColor = "#14110F"
-secondaryBackgroundColor = "#241E19"
-textColor = "#F7F1E8"
-chartCategoricalColors = ["#FF9F1C", "#2EC4B6", "#E71D73", "#B6E03A"]
