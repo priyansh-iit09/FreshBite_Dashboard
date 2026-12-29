@@ -1,0 +1,113 @@
+import sqlite3
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+st.set_page_config(page_title="FreshBite B2B", page_icon="🍪", layout="wide")
+
+
+@st.cache_data
+def load():
+    con = sqlite3.connect(":memory:")
+    con.executescript((Path(__file__).parent / "data.sql").read_text(encoding="utf-8"))
+    sales = pd.read_sql("""
+        SELECT o.order_id, o.order_date, c.client_name, c.city, r.rep_name,
+               p.product_name, p.category, oi.quantity,
+               oi.quantity * oi.unit_price AS revenue
+        FROM order_items oi
+        JOIN orders o     ON oi.order_id = o.order_id
+        JOIN clients c    ON o.client_id = c.client_id
+        JOIN sales_reps r ON c.rep_id = r.rep_id
+        JOIN products p   ON oi.product_id = p.product_id
+        WHERE o.status = 'Delivered'
+    """, con, parse_dates=["order_date"])
+    inv = pd.read_sql("""
+        SELECT i.invoice_id, c.client_name, c.city, r.rep_name,
+               i.invoice_date, i.due_date, i.amount,
+               COALESCE(SUM(pay.amount_paid), 0) AS paid
+        FROM invoices i
+        JOIN orders o     ON i.order_id = o.order_id
+        JOIN clients c    ON o.client_id = c.client_id
+        JOIN sales_reps r ON c.rep_id = r.rep_id
+        LEFT JOIN payments pay ON pay.invoice_id = i.invoice_id
+        GROUP BY i.invoice_id
+    """, con, parse_dates=["invoice_date", "due_date"])
+    con.close()
+    inv["pending"] = inv["amount"] - inv["paid"]
+    return sales, inv
+
+
+sales, inv = load()
+first, last = sales["order_date"].min().date(), sales["order_date"].max().date()
+
+
+def reset():
+    for key in ["city", "rep", "category", "dates", "search"]:
+        st.session_state.pop(key, None)
+
+
+# Sidebar filters
+st.sidebar.header("Filters")
+cities = st.sidebar.multiselect("City", sorted(sales["city"].unique()), key="city")
+rep = st.sidebar.selectbox("Sales rep", ["All"] + sorted(sales["rep_name"].unique()), key="rep")
+cats = st.sidebar.multiselect("Product category", sorted(sales["category"].unique()), key="category")
+start, end = st.sidebar.slider("Order dates", first, last, (first, last), key="dates")
+search = st.sidebar.text_input("Search client", key="search")
+st.sidebar.button("Reset filters", on_click=reset)
+
+
+def common(df, date_col):
+    keep = df[date_col].dt.date.between(start, end)
+    if cities:
+        keep &= df["city"].isin(cities)
+    if rep != "All":
+        keep &= df["rep_name"] == rep
+    if search:
+        keep &= df["client_name"].str.contains(search, case=False, regex=False)
+    return df[keep]
+
+
+s = common(sales, "order_date")
+if cats:
+    s = s[s["category"].isin(cats)]
+i = common(inv, "invoice_date")
+overdue = i[(i["pending"] > 0) & (i["due_date"].dt.date < date.today())]
+
+st.title("FreshBite Foods: sales and payments")
+st.caption("Dummy data. The category filter applies to sales only, because invoices cover whole orders.")
+
+a, b, c, d = st.columns(4)
+a.metric("Sales", f"₹{s['revenue'].sum():,.0f}")
+b.metric("Orders", s["order_id"].nunique())
+c.metric("Pending", f"₹{i['pending'].sum():,.0f}")
+d.metric("Overdue", f"₹{overdue['pending'].sum():,.0f}")
+
+tab1, tab2, tab3 = st.tabs(["Sales", "Clients", "Payments"])
+
+with tab1:
+    if s.empty:
+        st.info("No sales match. Change or reset the filters.")
+    else:
+        group = st.radio("Group sales by", ["product_name", "category", "city", "rep_name"],
+                         format_func=lambda x: x.replace("_", " ").capitalize(), horizontal=True)
+        st.bar_chart(s.groupby(group)["revenue"].sum())
+        st.line_chart(s.groupby(s["order_date"].dt.strftime("%Y-%m"))["revenue"].sum())
+
+with tab2:
+    if s.empty:
+        st.info("No clients match. Change or reset the filters.")
+    else:
+        top = s.groupby(["client_name", "city", "rep_name"], as_index=False)["revenue"].sum()
+        n = st.slider("Number of top clients", 1, 10, 5)
+        st.dataframe(top.nlargest(n, "revenue"), hide_index=True)
+
+with tab3:
+    minimum = st.slider("Minimum pending amount (₹)", 0, int(inv["pending"].max()), 0, step=100)
+    table = overdue if st.toggle("Show overdue only") else i
+    table = table[table["pending"] >= minimum].sort_values("pending", ascending=False)
+    st.dataframe(table, hide_index=True,
+                 column_config={"invoice_date": st.column_config.DateColumn(),
+                                "due_date": st.column_config.DateColumn()})
+    st.download_button("Download CSV", table.to_csv(index=False), "invoices.csv", "text/csv")
