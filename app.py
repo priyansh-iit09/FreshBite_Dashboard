@@ -76,8 +76,8 @@ i = common(inv, "invoice_date")
 overdue = i[(i["pending"] > 0) & (i["due_date"].dt.date < date.today())]
 
 st.markdown(
-    "<div style='background:linear-gradient(90deg,#FF9F1C,#E71D73);padding:20px 24px;"
-    "border-radius:14px;color:#fff;font-size:30px;font-weight:700;margin-bottom:8px'>"
+    "<div style='background:#5D4037;padding:20px 24px;"
+    "border-radius:14px;color:#FFE8B0;border-bottom:4px solid #E08A1E;font-size:30px;font-weight:700;margin-bottom:8px'>"
     "🍪 FreshBite Foods: sales and payments</div>",
     unsafe_allow_html=True)
 st.caption("Dummy data. The category filter applies to sales only, because invoices cover whole orders.")
@@ -91,11 +91,11 @@ def card(col, label, value, color):
 
 
 a, b, c, d, e = st.columns(5)
-card(a, "💰 Sales", f"₹{s['revenue'].sum():,.0f}", "#1D4ED8")
-card(b, "📦 Orders", s["order_id"].nunique(), "#6D28D9")
-card(c, "✅ Collected", f"₹{i['paid'].sum():,.0f}", "#15803D")
-card(d, "⏳ Pending", f"₹{i['pending'].sum():,.0f}", "#B45309")
-card(e, "🚨 Overdue", f"₹{overdue['pending'].sum():,.0f}", "#B91C1C")
+card(a, "💰 Sales", f"₹{s['revenue'].sum():,.0f}", "#4E342E")
+card(b, "📦 Orders", s["order_id"].nunique(), "#6D4C41")
+card(c, "✅ Collected", f"₹{i['paid'].sum():,.0f}", "#8D6E4A")
+card(d, "⏳ Pending", f"₹{i['pending'].sum():,.0f}", "#B26A1B")
+card(e, "🚨 Overdue", f"₹{overdue['pending'].sum():,.0f}", "#8C3B14")
 
 tab1, tab2, tab3 = st.tabs(["📈 Sales", "🏢 Clients", "💳 Payments"])
 
@@ -105,8 +105,8 @@ with tab1:
     else:
         group = st.radio("Group sales by", ["product_name", "category", "city", "rep_name"],
                          format_func=lambda x: x.replace("_", " ").capitalize(), horizontal=True)
-        st.bar_chart(s.groupby(group, as_index=False)["revenue"].sum(), x=group, y="revenue", color=group)
-        st.line_chart(s.groupby(s["order_date"].dt.strftime("%Y-%m"))["revenue"].sum(), color="#2EC4B6")
+        st.bar_chart(s.groupby(group, as_index=False)["revenue"].sum(), x=group, y="revenue", color="#D98E32")
+        st.line_chart(s.groupby(s["order_date"].dt.strftime("%Y-%m"))["revenue"].sum(), color="#E3B23C")
 
 with tab2:
     if s.empty:
@@ -135,7 +135,7 @@ with tab3:
         aged["bucket"] = pd.cut(aged["days_late"], [0, 30, 60, float("inf")], labels=labels).astype(str)
         totals = aged.groupby("bucket")["pending"].sum().reindex(labels, fill_value=0)
         for col, label in zip(st.columns(3), labels):
-            box = {"1-30 days": col.info, "31-60 days": col.warning, "60+ days": col.error}[label]
-            box(f"**{label}**: ₹{totals[label]:,.0f}")
+            shade = {"1-30 days": "#A67C3D", "31-60 days": "#B26A1B", "60+ days": "#8C3B14"}[label]
+            card(col, label, f"₹{totals[label]:,.0f}", shade)
         st.dataframe(aged.sort_values("days_late", ascending=False)
                      [["client_name", "rep_name", "pending", "days_late", "bucket"]], hide_index=True)
