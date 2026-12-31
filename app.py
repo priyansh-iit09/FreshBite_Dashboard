@@ -75,16 +75,29 @@ if cats:
 i = common(inv, "invoice_date")
 overdue = i[(i["pending"] > 0) & (i["due_date"].dt.date < date.today())]
 
-st.title("FreshBite Foods: sales and payments")
+st.markdown(
+    "<div style='background:linear-gradient(90deg,#FF9F1C,#E71D73);padding:20px 24px;"
+    "border-radius:14px;color:#fff;font-size:30px;font-weight:700;margin-bottom:8px'>"
+    "🍪 FreshBite Foods: sales and payments</div>",
+    unsafe_allow_html=True)
 st.caption("Dummy data. The category filter applies to sales only, because invoices cover whole orders.")
 
-a, b, c, d = st.columns(4)
-a.metric("Sales", f"₹{s['revenue'].sum():,.0f}")
-b.metric("Orders", s["order_id"].nunique())
-c.metric("Pending", f"₹{i['pending'].sum():,.0f}")
-d.metric("Overdue", f"₹{overdue['pending'].sum():,.0f}")
+def card(col, label, value, color):
+    col.markdown(
+        f"<div style='background:{color};padding:14px 16px;border-radius:12px;color:#fff;margin-bottom:8px'>"
+        f"<div style='font-size:14px'>{label}</div>"
+        f"<div style='font-size:26px;font-weight:700'>{value}</div></div>",
+        unsafe_allow_html=True)
 
-tab1, tab2, tab3 = st.tabs(["Sales", "Clients", "Payments"])
+
+a, b, c, d, e = st.columns(5)
+card(a, "💰 Sales", f"₹{s['revenue'].sum():,.0f}", "#1D4ED8")
+card(b, "📦 Orders", s["order_id"].nunique(), "#6D28D9")
+card(c, "✅ Collected", f"₹{i['paid'].sum():,.0f}", "#15803D")
+card(d, "⏳ Pending", f"₹{i['pending'].sum():,.0f}", "#B45309")
+card(e, "🚨 Overdue", f"₹{overdue['pending'].sum():,.0f}", "#B91C1C")
+
+tab1, tab2, tab3 = st.tabs(["📈 Sales", "🏢 Clients", "💳 Payments"])
 
 with tab1:
     if s.empty:
@@ -92,8 +105,8 @@ with tab1:
     else:
         group = st.radio("Group sales by", ["product_name", "category", "city", "rep_name"],
                          format_func=lambda x: x.replace("_", " ").capitalize(), horizontal=True)
-        st.bar_chart(s.groupby(group)["revenue"].sum())
-        st.line_chart(s.groupby(s["order_date"].dt.strftime("%Y-%m"))["revenue"].sum())
+        st.bar_chart(s.groupby(group, as_index=False)["revenue"].sum(), x=group, y="revenue", color=group)
+        st.line_chart(s.groupby(s["order_date"].dt.strftime("%Y-%m"))["revenue"].sum(), color="#2EC4B6")
 
 with tab2:
     if s.empty:
@@ -111,3 +124,18 @@ with tab3:
                  column_config={"invoice_date": st.column_config.DateColumn(),
                                 "due_date": st.column_config.DateColumn()})
     st.download_button("Download CSV", table.to_csv(index=False), "invoices.csv", "text/csv")
+
+    st.subheader("Ageing of overdue payments")
+    if overdue.empty:
+        st.info("No overdue payments for these filters.")
+    else:
+        aged = overdue.copy()
+        aged["days_late"] = (pd.Timestamp(date.today()) - aged["due_date"]).dt.days
+        labels = ["1-30 days", "31-60 days", "60+ days"]
+        aged["bucket"] = pd.cut(aged["days_late"], [0, 30, 60, float("inf")], labels=labels).astype(str)
+        totals = aged.groupby("bucket")["pending"].sum().reindex(labels, fill_value=0)
+        for col, label in zip(st.columns(3), labels):
+            box = {"1-30 days": col.info, "31-60 days": col.warning, "60+ days": col.error}[label]
+            box(f"**{label}**: ₹{totals[label]:,.0f}")
+        st.dataframe(aged.sort_values("days_late", ascending=False)
+                     [["client_name", "rep_name", "pending", "days_late", "bucket"]], hide_index=True)
